@@ -1,0 +1,37 @@
+name: Daily Email Summary
+
+on:
+  # Runs every day at 7:00 AM UTC (adjust to your timezone)
+  schedule:
+    - cron: '0 7 * * *'
+
+  # Allow manual trigger from the Actions tab
+  workflow_dispatch:
+
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements-email.txt
+
+      - name: Run email summarizer
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
+          # Optional: filter by specific senders (comma-separated), or set to * for all unread
+          SENDERS: ${{ vars.SENDERS }}
+          # Optional: override recipient email
+          SUMMARY_EMAIL: ${{ vars.SUMMARY_EMAIL }}
+        run: python email_summarizer.py

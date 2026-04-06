@@ -1,95 +1,158 @@
-# Email Summary Workflow Setup
+# Daily Email Summarizer — Setup Guide
 
-## Overview
-This workflow fetches emails from 3 senders, summarizes them using Claude AI, and sends a daily digest to your inbox.
+Reads your Gmail, summarizes every email (or a filtered set) with Claude, and delivers one clean digest back to your inbox — **completely free** using GitHub Actions (2,000 free minutes/month on the free tier).
 
-## Prerequisites
-- Python 3.8+
-- Anthropic API key (for Claude)
-- Google Cloud Project with Gmail API enabled
+---
 
-## Setup Steps
+## How It Works
 
-### 1. Install Dependencies
-```bash
-pip install -r requirements-email.txt
 ```
-
-### 2. Set Up Gmail API
-
-**Step A: Create Google Cloud Project**
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create a new project
-3. Enable the Gmail API
-4. Create OAuth 2.0 credentials (Desktop application)
-5. Download the credentials as `credentials.json`
-6. Place `credentials.json` in the same directory as `email_summarizer.py`
-
-**Step B: First Run (Interactive)**
-```bash
-python email_summarizer.py
-```
-- This will open a browser window for authentication
-- Grant permissions to access Gmail
-- A `token.pickle` file will be created automatically
-
-### 3. Set Up Anthropic API Key
-```bash
-export ANTHROPIC_API_KEY='your-api-key-here'
-```
-
-### 4. Schedule Daily Execution
-
-**Option A: Using Claude Code Schedule (Recommended)**
-```bash
-claude schedule --cron "0 9 * * *" --command "python /home/user/Daily-News-Summary/email_summarizer.py"
-```
-This runs at 9 AM daily.
-
-**Option B: Using cron**
-```bash
-crontab -e
-```
-Add this line:
-```
-0 9 * * * cd /home/user/Daily-News-Summary && python email_summarizer.py
-```
-
-**Option C: Using Claude Code Loop**
-```bash
-/loop 24h /run email_summarizer.py
-```
-
-## Configuration
-
-To change the email senders, edit the `SENDERS` list in `email_summarizer.py`:
-```python
-SENDERS = [
-    'crew@morningbrew.com',
-    'newsletter@egypt.enterpriseam.com',
-    'no-reply@mail.therumble.app'
-]
-```
-
-## Troubleshooting
-
-**Authentication fails:**
-- Delete `token.pickle` and run the script again
-- Ensure `credentials.json` is in the correct directory
-
-**No emails found:**
-- Check that the senders are correct
-- Check Gmail filters aren't hiding emails
-- Verify the past 24 hours actually contain emails
-
-**Claude API errors:**
-- Verify your `ANTHROPIC_API_KEY` is set correctly
-- Check your API quota and billing
-
-## Manual Execution
-```bash
-python email_summarizer.py
+GitHub Actions (cron: 7 AM daily)
+  → fetch emails via Gmail API
+  → send all emails to Claude in one request
+  → compose HTML digest
+  → send digest to your Gmail
 ```
 
 ---
-Created with Claude Code
+
+## One-Time Setup (≈15 minutes)
+
+### Step 1 — Fork / push this repo to GitHub
+
+Make sure this repo is on GitHub (it already is if you're reading this there).
+
+---
+
+### Step 2 — Enable the Gmail API & get credentials
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com)
+2. Create a new project (e.g. *email-summarizer*)
+3. Search **"Gmail API"** → Enable it
+4. Go to **APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID**
+5. Application type: **Desktop app** → name it anything → Create
+6. Click **Download JSON** — save as `credentials.json` in this folder
+
+---
+
+### Step 3 — Run the one-time local auth flow
+
+This only needs to happen once. It opens your browser so you can sign in.
+
+```bash
+pip install -r requirements-email.txt
+python email_summarizer.py
+```
+
+- Sign in with your Gmail account when the browser opens
+- Grant the two requested permissions (read + send)
+- The script will print `token.json saved` and exit
+
+Now open `token.json` and **copy its entire contents** — you'll paste this as a secret in Step 5.
+
+---
+
+### Step 4 — Get your Anthropic API key (free tier available)
+
+1. Sign up / log in at [console.anthropic.com](https://console.anthropic.com)
+2. Go to **API Keys → Create Key**
+3. Copy the key
+
+---
+
+### Step 5 — Add GitHub Actions secrets
+
+In your GitHub repo go to **Settings → Secrets and variables → Actions**.
+
+Add these **Secrets** (values are encrypted):
+
+| Secret name | Value |
+|---|---|
+| `ANTHROPIC_API_KEY` | Your Anthropic API key from Step 4 |
+| `GMAIL_TOKEN_JSON` | Full contents of `token.json` from Step 3 |
+
+Optionally add these **Variables** (not sensitive, visible in logs):
+
+| Variable name | Value | Default |
+|---|---|---|
+| `SENDERS` | Comma-separated sender emails to filter, e.g. `crew@morningbrew.com,digest@substack.com`. Set to `*` to summarize ALL unread emails. | The 3 built-in senders |
+| `SUMMARY_EMAIL` | Address to send the digest to | Your own Gmail address |
+
+---
+
+### Step 6 — Trigger a test run
+
+Go to **Actions → Daily Email Summary → Run workflow** → Run.
+
+Watch the logs. The digest email should arrive in your inbox within a minute.
+
+---
+
+### Step 7 — Set your preferred time (optional)
+
+The default schedule is **7:00 AM UTC**. Edit `.github/workflows/daily-summary.yml`:
+
+```yaml
+schedule:
+  - cron: '0 7 * * *'   # UTC time — adjust to your timezone
+```
+
+[crontab.guru](https://crontab.guru) is a helpful cron expression editor.
+
+---
+
+## Customization
+
+### Change which emails are summarized
+
+**Option A — specific senders** (GitHub Variable `SENDERS`):
+```
+crew@morningbrew.com,digest@substack.com,alerts@bloomberg.com
+```
+
+**Option B — all unread emails** (GitHub Variable `SENDERS`):
+```
+*
+```
+
+**Option C — edit the defaults in code** (`email_summarizer.py`, `SENDERS` list):
+```python
+SENDERS = [
+    'crew@morningbrew.com',
+    'your-newsletter@example.com',
+]
+```
+
+---
+
+## Refreshing the Gmail Token
+
+Gmail OAuth tokens expire every 7 days unless refreshed. The script automatically refreshes the token on each run, but the `GMAIL_TOKEN_JSON` secret itself doesn't auto-update.
+
+**Fix:** Run the script locally once after ~6 days to get a fresh `token.json`, then update the `GMAIL_TOKEN_JSON` secret with the new contents. Alternatively, configure the Google Cloud project for a longer token lifetime.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `GMAIL_TOKEN_JSON is invalid or expired` | Re-run `python email_summarizer.py` locally, copy new `token.json` into the secret |
+| `credentials.json not found` | Download OAuth credentials from Google Cloud Console (Step 2) |
+| `No emails found` | Check that senders are correct; check Gmail filters aren't auto-archiving |
+| `Claude API error` | Verify `ANTHROPIC_API_KEY` secret is set correctly |
+| Workflow not running | GitHub Actions cron has up to 15 min delay; use "Run workflow" to test immediately |
+
+---
+
+## Cost
+
+| Service | Cost |
+|---|---|
+| GitHub Actions | **Free** (2,000 min/month; each run takes ~1 min) |
+| Gmail API | **Free** |
+| Anthropic / Claude | ~$0.01–0.05 per run depending on email volume |
+
+---
+
+*Generated by Claude Code*
